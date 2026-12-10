@@ -80,6 +80,7 @@ class ScoredProductCandidate(BaseModel):
     product_probability: float = Field(ge=0.0, le=1.0)
     predicted_yield_pct: Optional[float] = None
     yield_uncertainty_std: Optional[float] = None
+    yield_engine: Optional[str] = None
     matched_rule: Optional[str] = None
 
 

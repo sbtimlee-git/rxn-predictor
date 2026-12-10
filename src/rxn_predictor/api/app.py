@@ -22,6 +22,10 @@ from rxn_predictor.models.product.transformer_predictor import (
     ReactionT5ProductPredictor,
 )
 from rxn_predictor.models.yield_pred.drfp_xgb import DRFPYieldPredictor
+from rxn_predictor.models.yield_pred.reaction_t5_yield import (
+    DEFAULT_YIELD_TRANSFORMER_MODEL,
+    ReactionT5YieldPredictor,
+)
 from rxn_predictor.pipeline import ReactionOutcomePipeline
 from rxn_predictor.schema import ReactionConditions, ReactionPrediction
 
@@ -31,8 +35,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(
     title="Reaction Outcome Predictor",
-    version="0.3.0",
-    description="2-Stage Reaction Outcome Prediction: General Transformer / Template Product + DRFP/XGBoost Yield",
+    version="0.4.0",
+    description="2-Stage General Reaction Outcome Prediction: ReactionT5v2-forward + Domain-Aware DRFP/XGBoost & ReactionT5v2-yield",
 )
 
 app.add_middleware(
@@ -44,6 +48,7 @@ app.add_middleware(
 )
 
 _yield_model: Optional[DRFPYieldPredictor] = None
+_general_yield_model: Optional[ReactionT5YieldPredictor] = None
 _template_predictor = TemplateProductPredictor()
 _transformer_predictor: Optional[ReactionT5ProductPredictor] = None
 
@@ -53,6 +58,17 @@ def _get_yield_model() -> Optional[DRFPYieldPredictor]:
     if _yield_model is None and DEFAULT_MODEL_PATH.exists():
         _yield_model = DRFPYieldPredictor.load(DEFAULT_MODEL_PATH)
     return _yield_model
+
+
+def _get_general_yield_model() -> ReactionT5YieldPredictor:
+    global _general_yield_model
+    if _general_yield_model is None:
+        _general_yield_model = ReactionT5YieldPredictor(
+            model_name=DEFAULT_YIELD_TRANSFORMER_MODEL,
+            mc_samples=5,
+            lazy_load=True,
+        )
+    return _general_yield_model
 
 
 def _get_transformer_predictor() -> ReactionT5ProductPredictor:
@@ -65,16 +81,18 @@ def _get_transformer_predictor() -> ReactionT5ProductPredictor:
     return _transformer_predictor
 
 
-def get_pipeline(stage1_mode: str = "template") -> ReactionOutcomePipeline:
+def get_pipeline(
+    stage1_mode: str = "template",
+    stage2_mode: str = "auto",
+) -> ReactionOutcomePipeline:
     yield_model = _get_yield_model()
-    if stage1_mode == "transformer":
-        return ReactionOutcomePipeline(
-            product_predictor=_get_transformer_predictor(),
-            yield_predictor=yield_model,
-        )
+    general_yield = _get_general_yield_model() if stage2_mode in {"auto", "reaction_t5_yield"} else None
+    product_pred = _get_transformer_predictor() if stage1_mode == "transformer" else _template_predictor
     return ReactionOutcomePipeline(
-        product_predictor=_template_predictor,
+        product_predictor=product_pred,
         yield_predictor=yield_model,
+        general_yield_predictor=general_yield,
+        stage2_mode=stage2_mode,
     )
 
 
@@ -186,6 +204,7 @@ class PredictRequest(BaseModel):
     conditions: ReactionConditions = Field(default_factory=ReactionConditions)
     top_k: int = Field(default=5, ge=1, le=20)
     stage1_mode: str = Field(default="template", pattern="^(template|transformer)$")
+    stage2_mode: str = Field(default="auto", pattern="^(auto|drfp_xgb|reaction_t5_yield)$")
 
 
 class RenderRequest(BaseModel):
@@ -201,6 +220,7 @@ class ScreenRequest(BaseModel):
     bases: list[dict[str, str]] = Field(default_factory=list)
     solvents: list[dict[str, str]] = Field(default_factory=list)
     stage1_mode: str = Field(default="template", pattern="^(template|transformer)$")
+    stage2_mode: str = Field(default="auto", pattern="^(auto|drfp_xgb|reaction_t5_yield)$")
 
 
 @app.get("/")
@@ -216,6 +236,8 @@ def health() -> dict[str, object]:
         "yield_model_loaded": yield_model is not None,
         "transformer_model": DEFAULT_TRANSFORMER_MODEL,
         "transformer_loaded": _transformer_predictor is not None and _transformer_predictor.is_loaded,
+        "general_yield_model": DEFAULT_YIELD_TRANSFORMER_MODEL,
+        "general_yield_loaded": _general_yield_model is not None and _general_yield_model.is_loaded,
     }
 
 
@@ -239,7 +261,7 @@ def render_molecules(req: RenderRequest) -> dict[str, list[dict[str, Optional[st
 
 @app.post("/predict", response_model=ReactionPrediction)
 def predict(req: PredictRequest) -> ReactionPrediction:
-    pipe = get_pipeline(req.stage1_mode)
+    pipe = get_pipeline(req.stage1_mode, req.stage2_mode)
     return pipe.predict(
         reactants=req.reactants,
         conditions=req.conditions,
@@ -250,7 +272,7 @@ def predict(req: PredictRequest) -> ReactionPrediction:
 @app.post("/api/predict_ui")
 def predict_ui(req: PredictRequest) -> dict[str, object]:
     """UI-friendly prediction endpoint enriched with RDKit 2D SVGs."""
-    pipe = get_pipeline(req.stage1_mode)
+    pipe = get_pipeline(req.stage1_mode, req.stage2_mode)
     pred = pipe.predict(
         reactants=req.reactants,
         conditions=req.conditions,
@@ -273,6 +295,7 @@ def predict_ui(req: PredictRequest) -> dict[str, object]:
 
     return {
         "stage1_mode": req.stage1_mode,
+        "stage2_mode": req.stage2_mode,
         "predicted_reaction_class": pred.predicted_reaction_class,
         "reactants": reactant_views,
         "conditions": pred.conditions.model_dump(),
@@ -283,7 +306,7 @@ def predict_ui(req: PredictRequest) -> dict[str, object]:
 @app.post("/api/screen")
 def screen_conditions(req: ScreenRequest) -> dict[str, object]:
     """Screen a grid of ligands × bases × solvents for the Top-1 predicted product."""
-    pipe = get_pipeline(req.stage1_mode)
+    pipe = get_pipeline(req.stage1_mode, req.stage2_mode)
     can_reactants = [c for r in req.reactants if (c := canonicalize_smiles(r))]
     rxn_class, prod_cands = pipe.product_predictor.predict(can_reactants, top_k=1)
     if not prod_cands:
@@ -327,8 +350,9 @@ def screen_conditions(req: ScreenRequest) -> dict[str, object]:
                 )
 
     results = []
-    if pipe.yield_predictor is not None and pipe.yield_predictor.models and rxn_smiles_list:
-        means, stds = pipe.yield_predictor.predict(rxn_smiles_list)
+    engine, engine_label = pipe._select_yield_engine(rxn_class)
+    if engine is not None and rxn_smiles_list:
+        means, stds = engine.predict(rxn_smiles_list)
         for combo, m, s in zip(combos, means, stds):
             results.append(
                 {
@@ -341,6 +365,7 @@ def screen_conditions(req: ScreenRequest) -> dict[str, object]:
 
     return {
         "predicted_reaction_class": rxn_class,
+        "yield_engine": engine_label,
         "product": {
             "smiles": top_prod.smiles,
             "matched_rule": top_prod.matched_rule,

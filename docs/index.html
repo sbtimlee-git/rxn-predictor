@@ -367,6 +367,7 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <span class="badge badge-teal">Top-${idx + 1}</span>
                 <span class="badge badge-gray">P(product) = ${(c.product_probability * 100).toFixed(0)}%</span>
+                ${c.yield_engine ? `<span class="badge badge-blue">Stage 2: ${c.yield_engine}</span>` : ""}
                 ${c.matched_rule ? `<span class="badge badge-gray">${c.matched_rule}</span>` : ""}
               </div>
               <div class="yield-hero">

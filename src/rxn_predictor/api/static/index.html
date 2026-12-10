@@ -512,12 +512,20 @@
           </div>
         </div>
 
-        <div class="section-label">3. Stage 1 Product Predictor Engine</div>
+        <div class="section-label">3. Model Engines (Stage 1 &amp; Stage 2)</div>
         <div class="field">
-          <label for="stage1ModeSelect">생성물 예측 엔진</label>
+          <label for="stage1ModeSelect">Stage 1 생성물 예측 엔진</label>
           <select id="stage1ModeSelect">
             <option value="transformer" selected>ReactionT5v2-forward Transformer (범용 유기반응)</option>
             <option value="template">RDKit SMARTS Template (고속 크로스커플링)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="stage2ModeSelect">Stage 2 수율 예측 엔진</label>
+          <select id="stage2ModeSelect">
+            <option value="auto" selected>Auto (HTE 크로스커플링→DRFP+XGB / 일반→ReactionT5v2-yield)</option>
+            <option value="reaction_t5_yield">ReactionT5v2-yield (ORD 범용 Transformer)</option>
+            <option value="drfp_xgb">DRFP + 5-Fold XGBoost (HTE 특화)</option>
           </select>
         </div>
 
@@ -721,11 +729,12 @@
             },
             top_k: 5,
             stage1_mode: document.getElementById("stage1ModeSelect").value,
+            stage2_mode: document.getElementById("stage2ModeSelect").value,
           }),
         }).then(r => r.json());
 
         if (!res.candidates || res.candidates.length === 0) {
-          out.innerHTML = `<div class="empty-state">매칭되는 반응 생성물 후보가 없습니다. (현재 Stage 1은 Suzuki-Miyaura 및 Buchwald-Hartwig 반응군을 지원합니다.)</div>`;
+          out.innerHTML = `<div class="empty-state">매칭되는 반응 생성물 후보가 없습니다.</div>`;
           return;
         }
 
@@ -749,6 +758,7 @@
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span class="badge badge-teal">Top-${idx + 1}</span>
                   <span class="badge badge-gray">P(product) = ${(c.product_probability * 100).toFixed(0)}%</span>
+                  ${c.yield_engine ? `<span class="badge badge-blue">Stage 2: ${c.yield_engine}</span>` : ""}
                   ${c.matched_rule ? `<span class="badge badge-gray">${c.matched_rule}</span>` : ""}
                 </div>
                 <div class="yield-hero">
@@ -812,6 +822,7 @@
             bases,
             solvents,
             stage1_mode: document.getElementById("stage1ModeSelect").value,
+            stage2_mode: document.getElementById("stage2ModeSelect").value,
           }),
         }).then(r => r.json());
 

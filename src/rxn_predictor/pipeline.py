@@ -2,29 +2,62 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from rxn_predictor.chemistry.standardize import build_reaction_smiles, canonicalize_smiles
 from rxn_predictor.models.product.template_predictor import (
     BaseProductPredictor,
     TemplateProductPredictor,
 )
 from rxn_predictor.models.yield_pred.drfp_xgb import DRFPYieldPredictor
+from rxn_predictor.models.yield_pred.reaction_t5_yield import ReactionT5YieldPredictor
 from rxn_predictor.schema import (
     ReactionConditions,
     ReactionPrediction,
     ScoredProductCandidate,
 )
 
+HTE_SPECIALIST_CLASSES = {"suzuki_miyaura", "buchwald_hartwig"}
+
 
 class ReactionOutcomePipeline:
-    """End-to-end predictor from starting materials + reaction conditions to products & yields."""
+    """End-to-end predictor from starting materials + reaction conditions to products & yields.
+
+    Supports domain-aware Stage 2 routing:
+      - `drfp_xgb`: High-precision 5-fold XGBoost ensemble for HTE Suzuki-Miyaura & Buchwald-Hartwig.
+      - `reaction_t5_yield`: ORD-pretrained general-purpose Transformer yield model for any organic reaction.
+      - `auto`: Routes HTE cross-couplings to `drfp_xgb` and general organic reactions to `reaction_t5_yield`.
+    """
 
     def __init__(
         self,
         product_predictor: BaseProductPredictor | None = None,
         yield_predictor: DRFPYieldPredictor | None = None,
+        general_yield_predictor: ReactionT5YieldPredictor | None = None,
+        stage2_mode: str = "auto",
     ) -> None:
         self.product_predictor = product_predictor or TemplateProductPredictor()
         self.yield_predictor = yield_predictor
+        self.general_yield_predictor = general_yield_predictor
+        self.stage2_mode = stage2_mode
+
+    def _select_yield_engine(self, rxn_class: str) -> tuple[Optional[object], Optional[str]]:
+        has_drfp = self.yield_predictor is not None and bool(self.yield_predictor.models)
+        has_t5 = self.general_yield_predictor is not None
+
+        if self.stage2_mode == "reaction_t5_yield" and has_t5:
+            return self.general_yield_predictor, f"reaction_t5_yield ({self.general_yield_predictor.model_name})"
+        if self.stage2_mode == "drfp_xgb" and has_drfp:
+            return self.yield_predictor, "drfp_xgb (HTE 5-Fold)"
+
+        # auto mode: route by reaction class domain
+        if rxn_class in HTE_SPECIALIST_CLASSES and has_drfp:
+            return self.yield_predictor, "drfp_xgb (HTE 5-Fold)"
+        if has_t5:
+            return self.general_yield_predictor, f"reaction_t5_yield ({self.general_yield_predictor.model_name})"
+        if has_drfp:
+            return self.yield_predictor, "drfp_xgb (HTE 5-Fold)"
+        return None, None
 
     def predict(
         self,
@@ -44,7 +77,8 @@ class ReactionOutcomePipeline:
         scored_candidates: list[ScoredProductCandidate] = []
         if product_candidates:
             reagents = conditions.all_reagent_smiles()
-            if self.yield_predictor is not None and self.yield_predictor.models:
+            engine, engine_label = self._select_yield_engine(rxn_class)
+            if engine is not None:
                 rxn_smiles_batch = [
                     build_reaction_smiles(
                         reactants=can_reactants,
@@ -54,7 +88,7 @@ class ReactionOutcomePipeline:
                     )
                     for cand in product_candidates
                 ]
-                means, stds = self.yield_predictor.predict(rxn_smiles_batch)
+                means, stds = engine.predict(rxn_smiles_batch)
                 for cand, y_mean, y_std in zip(product_candidates, means, stds):
                     scored_candidates.append(
                         ScoredProductCandidate(
@@ -62,6 +96,7 @@ class ReactionOutcomePipeline:
                             product_probability=cand.probability,
                             predicted_yield_pct=round(float(y_mean), 2),
                             yield_uncertainty_std=round(float(y_std), 2),
+                            yield_engine=engine_label,
                             matched_rule=cand.matched_rule,
                         )
                     )

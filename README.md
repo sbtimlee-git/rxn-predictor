@@ -10,8 +10,10 @@
 1. **Stage 1 — Forward Product Prediction (`BaseProductPredictor`)**
    - **General-Purpose Transformer (`ReactionT5ProductPredictor`)**: Pre-trained [`sagawa/ReactionT5v2-forward`](https://huggingface.co/sagawa/ReactionT5v2-forward) (trained on ORD & USPTO) supporting arbitrary organic reactions (cross-couplings, amide couplings, reductions, esterifications, etc.) with beam-search Top-K ranking, RDKit validity checks, and heavy-atom conservation filtering.
    - **Fast Rule Baseline (`TemplateProductPredictor`)**: Deterministic RDKit SMARTS templates for **Suzuki-Miyaura** and **Buchwald-Hartwig** cross-couplings.
-2. **Stage 2 — Yield & Uncertainty Prediction (`DRFPYieldPredictor`)**
-   - 2048-bit Differential Reaction Fingerprints (`DRFP`) + 5-Fold `XGBoost` ensemble returning `predicted_yield_pct ± yield_uncertainty_std`.
+2. **Stage 2 — Domain-Aware Yield & Uncertainty Prediction**
+   - **HTE Specialist (`DRFPYieldPredictor`)**: 2048-bit `DRFP` + 5-Fold `XGBoost` ensemble (`R² = 0.94` Buchwald-Hartwig, `0.85` Suzuki-Miyaura) with ensemble `± std` uncertainty.
+   - **General-Purpose Transformer (`ReactionT5YieldPredictor`)**: Pre-trained [`sagawa/ReactionT5v2-yield`](https://huggingface.co/sagawa/ReactionT5v2-yield) (trained on ORD) with MC Dropout uncertainty for arbitrary organic reactions and unseen scaffolds.
+   - **Auto Routing (`stage2_mode="auto"`)**: Automatically routes HTE cross-couplings to `DRFP+XGBoost` and general organic reactions to `ReactionT5v2-yield`.
 3. **Web UI & REST API (`FastAPI` + `RDKit SVG`)**
    - Live 2D molecular structure previews, Top-K product cards, and batch **Ligand × Base × Solvent** condition screening.
 
