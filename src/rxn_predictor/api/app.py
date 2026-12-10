@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from rxn_predictor.chemistry.applicability import ApplicabilityDomainChecker
@@ -17,6 +17,7 @@ from rxn_predictor.datasets.suzuki_lookup import (
     REAGENT_SMILES,
     SOLVENT_SMILES,
 )
+from rxn_predictor.feedback.importer import SAMPLE_TEMPLATE_CSV, import_bytes_to_feedback
 from rxn_predictor.feedback.store import FeedbackStore
 from rxn_predictor.models.product.template_predictor import TemplateProductPredictor
 from rxn_predictor.models.product.transformer_predictor import (
@@ -427,3 +428,81 @@ def log_feedback(req: FeedbackRequest) -> dict[str, object]:
         "saved": rec.model_dump(),
         "summary": _feedback_store.summary(),
     }
+
+
+@app.get("/api/feedback/template")
+def download_feedback_template() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=SAMPLE_TEMPLATE_CSV,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=lab_experiments_template.csv"},
+    )
+
+
+@app.post("/api/feedback/import")
+async def import_feedback_file(file: UploadFile = File(...)) -> dict[str, object]:
+    content = await file.read()
+    try:
+        return import_bytes_to_feedback(content, file.filename or "upload.csv", _feedback_store)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+_retrain_state: dict[str, object] = {
+    "status": "idle",
+    "message": "",
+    "oof_r2": None,
+    "oof_mae": None,
+}
+
+
+def _run_retrain_job(feedback_weight: int = 3) -> None:
+    global _yield_model
+    import pandas as pd
+
+    _retrain_state.update({"status": "running", "message": "DRFP 인코딩 및 5-Fold XGBoost 재학습 중..."})
+    try:
+        fb_records = _feedback_store.list_all(limit=10000)
+        if not fb_records:
+            _retrain_state.update({"status": "idle", "message": "재학습할 실험 피드백 데이터가 없습니다."})
+            return
+
+        base_df = pd.read_parquet(DEFAULT_PARQUET_PATH)[["reaction_smiles", "yield_pct"]]
+        fb_df = pd.DataFrame(
+            [{"reaction_smiles": r.reaction_smiles, "yield_pct": r.actual_yield_pct} for r in fb_records]
+        )
+        if feedback_weight > 1:
+            fb_df = pd.concat([fb_df] * feedback_weight, ignore_index=True)
+
+        merged = pd.concat([base_df, fb_df], ignore_index=True)
+        model = DRFPYieldPredictor(n_estimators=300, max_depth=6, n_folds=5)
+        X = model.encode(merged["reaction_smiles"], n_jobs=2)
+        oof = model.fit_encoded(X, merged["yield_pct"])
+        model.save(DEFAULT_MODEL_PATH)
+        _yield_model = model
+        _retrain_state.update(
+            {
+                "status": "completed",
+                "message": f"재학습 완료 ({len(fb_records)}건 피드백 반영, OOF R²={oof['oof_r2']:.4f})",
+                "oof_r2": round(oof["oof_r2"], 4),
+                "oof_mae": round(oof["oof_mae"], 2),
+            }
+        )
+    except Exception as exc:
+        _retrain_state.update({"status": "error", "message": f"재학습 오류: {exc}"})
+
+
+@app.post("/api/feedback/retrain")
+def trigger_retrain(background_tasks: BackgroundTasks, feedback_weight: int = 3) -> dict[str, object]:
+    if _retrain_state["status"] == "running":
+        return {"started": False, "state": _retrain_state}
+    if _feedback_store.summary()["total_records"] == 0:
+        raise HTTPException(status_code=400, detail="먼저 1건 이상의 실험 피드백을 기록하거나 CSV/Excel을 업로드해주세요.")
+    background_tasks.add_task(_run_retrain_job, feedback_weight)
+    _retrain_state.update({"status": "running", "message": "백그라운드 재학습 시작됨..."})
+    return {"started": True, "state": _retrain_state}
+
+
+@app.get("/api/feedback/retrain/status")
+def retrain_status() -> dict[str, object]:
+    return _retrain_state

@@ -17,7 +17,7 @@ COPY data/processed/combined_starter.parquet ./data/processed/combined_starter.p
 
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch && \
-    pip install --no-cache-dir transformers sentencepiece safetensors fastapi uvicorn && \
+    pip install --no-cache-dir transformers sentencepiece safetensors fastapi uvicorn python-multipart openpyxl && \
     pip install --no-cache-dir --no-build-isolation .
 
 EXPOSE 8000

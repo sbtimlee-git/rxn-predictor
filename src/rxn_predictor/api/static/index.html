@@ -707,6 +707,21 @@
             <input id="fbNotesInput" type="text" placeholder="예: HPLC isolated yield, 80°C 12h" />
           </div>
           <button id="saveFeedbackBtn" class="btn-primary" style="margin-top:4px;">실험 결과 저장 (Log Experiment)</button>
+
+          <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
+            <div class="section-label" style="margin-top:0;">자체 실험 데이터 일괄 업로드 (CSV / Excel)</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+              <input id="fbFileInput" type="file" accept=".csv,.xlsx,.xls" style="flex:1;min-width:200px;" />
+              <button type="button" id="importCsvBtn" class="btn-apply">파일 일괄 임포트</button>
+              <a href="/api/feedback/template" download="lab_experiments_template.csv" class="btn-secondary" style="text-decoration:none;">템플릿 CSV 다운로드</a>
+            </div>
+            <div id="importResultMsg" style="font-size:12px;color:var(--text-muted);margin-bottom:10px;"></div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button type="button" id="retrainBtn" class="btn-secondary">누적 피드백으로 Stage 2 모델 재학습</button>
+              <span id="retrainStatusMsg" style="font-size:12px;color:var(--text-muted);"></span>
+            </div>
+          </div>
+
           <div id="feedbackSummary" style="margin-top:16px;"></div>
         </div>
       </div>
@@ -1126,6 +1141,57 @@
       document.getElementById("fbYieldInput").value = "";
       document.getElementById("fbNotesInput").value = "";
       loadFeedbackList();
+    });
+
+    document.getElementById("importCsvBtn").addEventListener("click", async () => {
+      const fileInput = document.getElementById("fbFileInput");
+      const msgEl = document.getElementById("importResultMsg");
+      if (!fileInput.files || fileInput.files.length === 0) {
+        msgEl.textContent = "업로드할 CSV 또는 Excel(.xlsx) 파일을 선택해주세요.";
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      msgEl.textContent = "임포트 및 RDKit 유효성 검증 중...";
+      try {
+        const resp = await fetch("/api/feedback/import", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) {
+          msgEl.style.color = "var(--danger)";
+          msgEl.textContent = `오류: ${data.detail || "업로드 실패"}`;
+          return;
+        }
+        msgEl.style.color = "var(--accent)";
+        msgEl.textContent = `임포트 완료: ${data.imported}건 저장, ${data.skipped}건 스킵`;
+        fileInput.value = "";
+        loadFeedbackList();
+      } catch (e) {
+        msgEl.style.color = "var(--danger)";
+        msgEl.textContent = `업로드 오류: ${e}`;
+      }
+    });
+
+    document.getElementById("retrainBtn").addEventListener("click", async () => {
+      const statusEl = document.getElementById("retrainStatusMsg");
+      statusEl.textContent = "재학습 요청 중...";
+      try {
+        const resp = await fetch("/api/feedback/retrain", { method: "POST" });
+        const data = await resp.json();
+        if (!resp.ok) {
+          statusEl.textContent = data.detail || "재학습 시작 실패";
+          return;
+        }
+        statusEl.textContent = data.state.message;
+        const timer = setInterval(async () => {
+          const st = await fetch("/api/feedback/retrain/status").then(r => r.json());
+          statusEl.textContent = st.message;
+          if (st.status === "completed" || st.status === "error" || st.status === "idle") {
+            clearInterval(timer);
+          }
+        }, 3000);
+      } catch (e) {
+        statusEl.textContent = `오류: ${e}`;
+      }
     });
 
     init();

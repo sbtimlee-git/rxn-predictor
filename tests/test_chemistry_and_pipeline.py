@@ -164,4 +164,23 @@ def test_applicability_domain_and_feedback_store(tmp_path) -> None:
     assert summary["tracked_mae"] == 6.5
 
 
+def test_csv_importer_and_template(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from rxn_predictor.api.app import app
+    from rxn_predictor.feedback.importer import SAMPLE_TEMPLATE_CSV, import_bytes_to_feedback
+    from rxn_predictor.feedback.store import FeedbackStore
+
+    store = FeedbackStore(tmp_path / "imported.jsonl")
+    res = import_bytes_to_feedback(SAMPLE_TEMPLATE_CSV.encode("utf-8"), "lab.csv", store)
+    assert res["imported"] == 2
+    assert res["skipped"] == 0
+    assert res["summary"]["total_records"] == 2
+
+    client = TestClient(app)
+    tmpl = client.get("/api/feedback/template")
+    assert tmpl.status_code == 200
+    assert "reactant_1,reactant_2" in tmpl.text
+
+
+
 

@@ -17,7 +17,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip setuptools wheel
-          pip install fastapi uvicorn httpx pytest
+          pip install fastapi uvicorn httpx pytest python-multipart openpyxl
           pip install --no-build-isolation -e .
       - name: Run unit & API tests
         run: pytest -v
