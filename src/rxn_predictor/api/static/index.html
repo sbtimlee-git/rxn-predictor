@@ -657,6 +657,7 @@
         <div class="tabs">
           <button class="tab-btn active" data-tab="single">생성물 &amp; 수율 예측</button>
           <button class="tab-btn" data-tab="screen">조건 스크리닝 (최적화)</button>
+          <button class="tab-btn" data-tab="feedback">실험 피드백 (Active Learning)</button>
         </div>
 
         <!-- Tab 1: Single Prediction -->
@@ -682,6 +683,31 @@
           </button>
 
           <div id="screenResults" style="margin-top:18px;"></div>
+        </div>
+
+        <!-- Tab 3: Lab Feedback / Active Learning -->
+        <div class="tab-pane" id="tab-feedback">
+          <div class="section-label">실제 실험 결과 기록 (Active Learning 데이터 축적)</div>
+          <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">
+            예측된 반응의 실제 실험 수율을 기록하면 <code>data/feedback/experiments.jsonl</code>에 누적되며,
+            <code>scripts/retrain_with_feedback.py</code>로 모델을 재학습할 수 있습니다.
+          </p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="fbProductInput">확인된 생성물 SMILES</label>
+              <input id="fbProductInput" class="mono" type="text" placeholder="예측 실행 시 자동 입력됨" />
+            </div>
+            <div class="field">
+              <label for="fbYieldInput">실제 관측 수율 (%)</label>
+              <input id="fbYieldInput" type="number" min="0" max="100" step="0.5" placeholder="예: 72.5" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="fbNotesInput">실험 메모 (선택)</label>
+            <input id="fbNotesInput" type="text" placeholder="예: HPLC isolated yield, 80°C 12h" />
+          </div>
+          <button id="saveFeedbackBtn" class="btn-primary" style="margin-top:4px;">실험 결과 저장 (Log Experiment)</button>
+          <div id="feedbackSummary" style="margin-top:16px;"></div>
         </div>
       </div>
     </div>
@@ -858,13 +884,37 @@
           return;
         }
 
+        window._lastPrediction = res;
+        if (res.candidates[0]) {
+          document.getElementById("fbProductInput").value = res.candidates[0].smiles;
+        }
+
+        let adBanner = "";
+        if (res.applicability_domain) {
+          const ad = res.applicability_domain;
+          const colors = {
+            in_domain: { bg: "#f0fdf4", border: "#86efac", text: "#166534", tag: "In-Domain" },
+            moderate: { bg: "#fffbeb", border: "#fcd34d", text: "#92400e", tag: "Moderate AD" },
+            out_of_domain: { bg: "#fef2f2", border: "#fca5a5", text: "#991b1b", tag: "Out-of-Domain" },
+          };
+          const c = colors[ad.level] || colors.moderate;
+          adBanner = `
+            <div style="background:${c.bg};border:1px solid ${c.border};color:${c.text};border-radius:9px;padding:9px 13px;font-size:12.5px;margin-bottom:14px;">
+              <b>적용 도메인 (${c.tag}, Tanimoto ${(ad.score * 100).toFixed(0)}%)</b> —
+              기질 유사도 ${(ad.substrate_similarity * 100).toFixed(0)}% · 조건 유사도 ${(ad.reagent_similarity * 100).toFixed(0)}%<br/>
+              <span style="opacity:0.9;">${ad.message}</span>
+            </div>
+          `;
+        }
+
         const headerHtml = `
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
             <div>
               <span class="badge badge-blue">Reaction Class: ${res.predicted_reaction_class}</span>
               <span class="badge badge-gray" style="margin-left:6px;">후보 ${res.candidates.length}건</span>
             </div>
           </div>
+          ${adBanner}
         `;
 
         const cardsHtml = res.candidates.map((c, idx) => {
@@ -1009,7 +1059,77 @@
       });
     });
 
+    async function loadFeedbackList() {
+      const box = document.getElementById("feedbackSummary");
+      try {
+        const data = await fetch("/api/feedback").then(r => r.json());
+        const maeText = data.summary.tracked_mae != null ? `${data.summary.tracked_mae}%` : "N/A";
+        const rows = (data.records || []).slice(0, 10).map(r => `
+          <div style="display:grid;grid-template-columns:1fr 90px 90px 80px;gap:8px;padding:6px 0;border-bottom:1px solid var(--surface-alt);font-size:12px;">
+            <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${r.product_smiles}"><b>${r.reaction_class}</b> · ${r.product_smiles}</div>
+            <div>실제: <b>${r.actual_yield_pct}%</b></div>
+            <div>예측: ${r.predicted_yield_pct != null ? r.predicted_yield_pct + "%" : "-"}</div>
+            <div>오차: ${r.abs_error != null ? r.abs_error + "%" : "-"}</div>
+          </div>
+        `).join("");
+        box.innerHTML = `
+          <div style="margin-bottom:10px;">
+            <span class="badge badge-blue">누적 실험 피드백: ${data.summary.total_records}건</span>
+            <span class="badge badge-teal" style="margin-left:6px;">실측 vs 예측 MAE: ${maeText}</span>
+          </div>
+          ${rows || '<div style="font-size:12.5px;color:var(--text-muted);">아직 기록된 실험 결과가 없습니다.</div>'}
+        `;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    document.getElementById("saveFeedbackBtn").addEventListener("click", async () => {
+      const prod = document.getElementById("fbProductInput").value.trim();
+      const yVal = parseFloat(document.getElementById("fbYieldInput").value);
+      const notes = document.getElementById("fbNotesInput").value.trim();
+      const reactants = [
+        document.getElementById("r1Input").value.trim(),
+        document.getElementById("r2Input").value.trim(),
+      ].filter(Boolean);
+
+      if (!prod || Number.isNaN(yVal) || reactants.length === 0) {
+        alert("출발물질, 생성물 SMILES, 실제 수율(%)을 모두 입력해주세요.");
+        return;
+      }
+
+      const last = window._lastPrediction || {};
+      const predYield = last.candidates && last.candidates[0] ? last.candidates[0].predicted_yield_pct : null;
+      const cat = document.getElementById("catSelect").value;
+      const lig = document.getElementById("ligSelect").value;
+      const base = document.getElementById("baseSelect").value;
+      const solv = document.getElementById("solvSelect").value;
+
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reactants,
+          product_smiles: prod,
+          actual_yield_pct: yVal,
+          predicted_yield_pct: predYield,
+          reaction_class: last.predicted_reaction_class || "general_organic",
+          conditions: {
+            catalyst: cat ? [cat] : [],
+            ligand: lig ? [lig] : [],
+            base: base ? [base] : [],
+            solvent: solv ? [solv] : [],
+          },
+          notes,
+        }),
+      });
+      document.getElementById("fbYieldInput").value = "";
+      document.getElementById("fbNotesInput").value = "";
+      loadFeedbackList();
+    });
+
     init();
+    loadFeedbackList();
 
     // --- ChemSketch Bidirectional Embed Bridge (https://sbtimlee-git.github.io/chemsketch/) ---
     const CHEMSKETCH_URL = "https://sbtimlee-git.github.io/chemsketch/";

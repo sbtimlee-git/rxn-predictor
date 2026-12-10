@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from rxn_predictor.chemistry.applicability import ApplicabilityDomainChecker
 from rxn_predictor.chemistry.render import smiles_to_svg
 from rxn_predictor.chemistry.standardize import build_reaction_smiles, canonicalize_smiles
 from rxn_predictor.datasets.suzuki_lookup import (
@@ -16,6 +17,7 @@ from rxn_predictor.datasets.suzuki_lookup import (
     REAGENT_SMILES,
     SOLVENT_SMILES,
 )
+from rxn_predictor.feedback.store import FeedbackStore
 from rxn_predictor.models.product.template_predictor import TemplateProductPredictor
 from rxn_predictor.models.product.transformer_predictor import (
     DEFAULT_TRANSFORMER_MODEL,
@@ -31,12 +33,14 @@ from rxn_predictor.schema import ReactionConditions, ReactionPrediction
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 DEFAULT_MODEL_PATH = ROOT_DIR / "artifacts" / "combined_starter_drfp_xgb.pkl"
+DEFAULT_PARQUET_PATH = ROOT_DIR / "data" / "processed" / "combined_starter.parquet"
+FEEDBACK_PATH = ROOT_DIR / "data" / "feedback" / "experiments.jsonl"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(
     title="Reaction Outcome Predictor",
-    version="0.4.0",
-    description="2-Stage General Reaction Outcome Prediction: ReactionT5v2-forward + Domain-Aware DRFP/XGBoost & ReactionT5v2-yield",
+    version="0.5.0",
+    description="2-Stage General Reaction Outcome Prediction with Applicability Domain & Active Learning Feedback",
 )
 
 app.add_middleware(
@@ -49,6 +53,8 @@ app.add_middleware(
 
 _yield_model: Optional[DRFPYieldPredictor] = None
 _general_yield_model: Optional[ReactionT5YieldPredictor] = None
+_ad_checker: Optional[ApplicabilityDomainChecker] = None
+_feedback_store = FeedbackStore(FEEDBACK_PATH)
 _template_predictor = TemplateProductPredictor()
 _transformer_predictor: Optional[ReactionT5ProductPredictor] = None
 
@@ -58,6 +64,13 @@ def _get_yield_model() -> Optional[DRFPYieldPredictor]:
     if _yield_model is None and DEFAULT_MODEL_PATH.exists():
         _yield_model = DRFPYieldPredictor.load(DEFAULT_MODEL_PATH)
     return _yield_model
+
+
+def _get_ad_checker() -> ApplicabilityDomainChecker:
+    global _ad_checker
+    if _ad_checker is None:
+        _ad_checker = ApplicabilityDomainChecker.from_parquet(DEFAULT_PARQUET_PATH)
+    return _ad_checker
 
 
 def _get_general_yield_model() -> ReactionT5YieldPredictor:
@@ -93,6 +106,7 @@ def get_pipeline(
         yield_predictor=yield_model,
         general_yield_predictor=general_yield,
         stage2_mode=stage2_mode,
+        ad_checker=_get_ad_checker(),
     )
 
 
@@ -297,6 +311,9 @@ def predict_ui(req: PredictRequest) -> dict[str, object]:
         "stage1_mode": req.stage1_mode,
         "stage2_mode": req.stage2_mode,
         "predicted_reaction_class": pred.predicted_reaction_class,
+        "applicability_domain": pred.applicability_domain.model_dump()
+        if pred.applicability_domain
+        else None,
         "reactants": reactant_views,
         "conditions": pred.conditions.model_dump(),
         "candidates": candidate_views,
@@ -373,4 +390,40 @@ def screen_conditions(req: ScreenRequest) -> dict[str, object]:
         },
         "total_screened": len(results),
         "results": results,
+    }
+
+
+class FeedbackRequest(BaseModel):
+    reactants: list[str] = Field(..., min_length=1)
+    product_smiles: str
+    actual_yield_pct: float = Field(..., ge=0.0, le=100.0)
+    predicted_yield_pct: Optional[float] = None
+    conditions: ReactionConditions = Field(default_factory=ReactionConditions)
+    reaction_class: str = "general_organic"
+    notes: str = ""
+
+
+@app.get("/api/feedback")
+def list_feedback(limit: int = 50) -> dict[str, object]:
+    records = [r.model_dump() for r in _feedback_store.list_all(limit=limit)]
+    return {
+        "summary": _feedback_store.summary(),
+        "records": records,
+    }
+
+
+@app.post("/api/feedback")
+def log_feedback(req: FeedbackRequest) -> dict[str, object]:
+    rec = _feedback_store.add(
+        reactants=req.reactants,
+        product_smiles=req.product_smiles,
+        actual_yield_pct=req.actual_yield_pct,
+        conditions=req.conditions,
+        predicted_yield_pct=req.predicted_yield_pct,
+        reaction_class=req.reaction_class,
+        notes=req.notes,
+    )
+    return {
+        "saved": rec.model_dump(),
+        "summary": _feedback_store.summary(),
     }

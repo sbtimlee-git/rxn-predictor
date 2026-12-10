@@ -13,6 +13,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY artifacts/combined_starter_drfp_xgb.pkl ./artifacts/combined_starter_drfp_xgb.pkl
 COPY artifacts/baseline_metrics.json ./artifacts/baseline_metrics.json
+COPY data/processed/combined_starter.parquet ./data/processed/combined_starter.parquet
 
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch && \

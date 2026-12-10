@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from rxn_predictor.chemistry.applicability import ApplicabilityDomainChecker
 from rxn_predictor.chemistry.standardize import build_reaction_smiles, canonicalize_smiles
 from rxn_predictor.models.product.template_predictor import (
     BaseProductPredictor,
@@ -35,11 +36,13 @@ class ReactionOutcomePipeline:
         yield_predictor: DRFPYieldPredictor | None = None,
         general_yield_predictor: ReactionT5YieldPredictor | None = None,
         stage2_mode: str = "auto",
+        ad_checker: ApplicabilityDomainChecker | None = None,
     ) -> None:
         self.product_predictor = product_predictor or TemplateProductPredictor()
         self.yield_predictor = yield_predictor
         self.general_yield_predictor = general_yield_predictor
         self.stage2_mode = stage2_mode
+        self.ad_checker = ad_checker
 
     def _select_yield_engine(self, rxn_class: str) -> tuple[Optional[object], Optional[str]]:
         has_drfp = self.yield_predictor is not None and bool(self.yield_predictor.models)
@@ -72,6 +75,12 @@ class ReactionOutcomePipeline:
             reactants=can_reactants,
             conditions=conditions,
             top_k=top_k,
+        )
+
+        ad_result = (
+            self.ad_checker.assess(can_reactants, conditions)
+            if self.ad_checker is not None
+            else None
         )
 
         scored_candidates: list[ScoredProductCandidate] = []
@@ -114,5 +123,6 @@ class ReactionOutcomePipeline:
             reactants=can_reactants,
             conditions=conditions,
             predicted_reaction_class=rxn_class,
+            applicability_domain=ad_result,
             candidates=scored_candidates,
         )

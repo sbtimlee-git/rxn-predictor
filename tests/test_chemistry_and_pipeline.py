@@ -127,5 +127,41 @@ def test_fastapi_predict_endpoint() -> None:
     ).json()
     assert screen["total_screened"] == 1
     assert screen["results"][0]["predicted_yield_pct"] >= 0.0
+    assert ui_pred["applicability_domain"] is not None
+    assert ui_pred["applicability_domain"]["level"] in {"in_domain", "moderate", "out_of_domain"}
+
+
+def test_applicability_domain_and_feedback_store(tmp_path) -> None:
+    from rxn_predictor.chemistry.applicability import ApplicabilityDomainChecker
+    from rxn_predictor.feedback.store import FeedbackStore
+
+    ad = ApplicabilityDomainChecker(
+        substrate_smiles=["Brc1ccc2ncccc2c1", "OB(O)c1cccc2c1cnn2C1CCCCO1"],
+        reagent_smiles=["C1CCOC1", "CC(=O)O[Pd]OC(C)=O"],
+    )
+    in_dom = ad.assess(
+        ["Brc1ccc2ncccc2c1"],
+        ReactionConditions(solvent=["C1CCOC1"]),
+    )
+    assert in_dom.level == "in_domain"
+    assert in_dom.score >= 0.9
+
+    out_dom = ad.assess(["CCCCCCCCCCCCCCCC(=O)O"], ReactionConditions(solvent=["ClC(Cl)Cl"]))
+    assert out_dom.level == "out_of_domain"
+
+    store = FeedbackStore(tmp_path / "experiments.jsonl")
+    saved = store.add(
+        reactants=["Brc1ccccc1", "OB(O)c1ccc(C)cc1"],
+        product_smiles="Cc1ccc(-c2ccccc2)cc1",
+        actual_yield_pct=78.5,
+        predicted_yield_pct=72.0,
+        reaction_class="suzuki_miyaura",
+        notes="test run",
+    )
+    assert saved.abs_error == 6.5
+    summary = store.summary()
+    assert summary["total_records"] == 1
+    assert summary["tracked_mae"] == 6.5
+
 
 

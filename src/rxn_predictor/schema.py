@@ -64,12 +64,23 @@ class ProductCandidate(BaseModel):
     is_valid: bool = True
 
 
+class ApplicabilityDomain(BaseModel):
+    """Tanimoto similarity-based Applicability Domain assessment."""
+
+    level: str = Field(description="in_domain | moderate | out_of_domain")
+    score: float = Field(ge=0.0, le=1.0)
+    substrate_similarity: float = Field(ge=0.0, le=1.0)
+    reagent_similarity: float = Field(ge=0.0, le=1.0)
+    message: str
+
+
 class ReactionPrediction(BaseModel):
     """Combined Stage 1 + Stage 2 prediction output."""
 
     reactants: list[str]
     conditions: ReactionConditions
     predicted_reaction_class: str
+    applicability_domain: Optional[ApplicabilityDomain] = None
     candidates: list[ScoredProductCandidate]
 
 
