@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir transformers sentencepiece safetensors fastapi uvicorn python-multipart openpyxl && \
     pip install --no-cache-dir --no-build-isolation .
 
+ENV PORT=8000
 EXPOSE 8000
 
-CMD ["uvicorn", "rxn_predictor.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn rxn_predictor.api.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
