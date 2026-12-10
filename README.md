@@ -1,3 +1,13 @@
+---
+title: Reaction Outcome Predictor
+emoji: ⚗️
+colorFrom: blue
+colorTo: teal
+sdk: docker
+app_port: 8000
+pinned: false
+---
+
 # rxn-predictor
 
 2-Stage Reaction Outcome Predictor: **Starting Materials + Reaction Conditions → Product Structure + Yield (%) ± Uncertainty**.
