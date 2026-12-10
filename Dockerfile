@@ -1,0 +1,23 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# System libraries required by RDKit rendering
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libxrender1 \
+    libxext6 \
+    libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml README.md ./
+COPY src ./src
+COPY artifacts/combined_starter_drfp_xgb.pkl ./artifacts/combined_starter_drfp_xgb.pkl
+COPY artifacts/baseline_metrics.json ./artifacts/baseline_metrics.json
+
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir fastapi uvicorn && \
+    pip install --no-cache-dir --no-build-isolation .
+
+EXPOSE 8000
+
+CMD ["uvicorn", "rxn_predictor.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

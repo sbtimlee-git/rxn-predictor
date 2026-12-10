@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RxnPredictor — 2-Stage Reaction Outcome Predictor</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f4f8;
+      --border: #dfe5ee;
+      --text: #162033;
+      --text-muted: #5a6a85;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+      --danger: #dc2626;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #fff;
+      padding: 18px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #14b8a6);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .brand p { margin: 0; font-size: 12px; color: #94a3b8; }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .api-bar {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,0.08);
+      padding: 5px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .api-bar input {
+      background: transparent; border: none; color: #fff;
+      font-size: 12px; width: 210px; outline: none;
+    }
+    .api-bar input::placeholder { color: #94a3b8; }
+    .api-bar button {
+      background: #2563eb; color: #fff; border: none;
+      border-radius: 6px; padding: 4px 10px; font-size: 11.5px;
+      font-weight: 600; cursor: pointer;
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; padding: 5px 12px; border-radius: 999px;
+      background: rgba(20, 184, 166, 0.16); color: #5eead4;
+      border: 1px solid rgba(94, 234, 212, 0.3);
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #2dd4bf; }
+    .gh-link {
+      color: #cbd5e1; text-decoration: none; font-size: 12.5px;
+      padding: 5px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+    }
+    .gh-link:hover { color: #fff; border-color: rgba(255,255,255,0.4); }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 20px 24px 44px; }
+    .preset-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .preset-label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+    .preset-btn {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 14px; font-size: 12.5px; font-weight: 500; color: var(--text); cursor: pointer;
+    }
+    .preset-btn.active, .preset-btn:hover {
+      border-color: var(--primary); color: var(--primary); background: var(--primary-soft);
+    }
+
+    .layout { display: grid; grid-template-columns: 420px 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 1024px) { .layout { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px;
+    }
+    .section-label {
+      font-size: 12px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.04em; margin: 16px 0 8px;
+    }
+    .section-label:first-child { margin-top: 0; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 8px 11px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 13px; color: var(--text); background: #fff;
+    }
+    input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .mol-preview-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .mol-thumb {
+      border: 1px solid var(--border); border-radius: 8px; background: #fff;
+      padding: 6px; text-align: center; min-height: 120px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .mol-thumb svg { max-width: 100%; height: 100px; }
+    .mol-thumb .caption {
+      font-size: 11px; color: var(--text-muted); margin-top: 2px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+    }
+
+    .btn-primary {
+      width: 100%; margin-top: 14px; padding: 11px 16px;
+      background: var(--primary); color: #fff; border: none; border-radius: 9px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 9px 15px; background: transparent; border: none;
+      border-bottom: 2px solid transparent; font-size: 13.5px; font-weight: 600;
+      color: var(--text-muted); cursor: pointer; margin-bottom: -1px;
+    }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 9px;
+      border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    }
+    .badge-blue { background: var(--primary-soft); color: var(--primary); }
+    .badge-teal { background: var(--accent-soft); color: var(--accent); }
+    .badge-gray { background: var(--surface-alt); color: var(--text-muted); }
+
+    .candidate-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px;
+      display: grid; grid-template-columns: 270px 1fr; gap: 18px; align-items: center;
+    }
+    @media (max-width: 720px) { .candidate-card { grid-template-columns: 1fr; } }
+    .candidate-svg {
+      border: 1px solid var(--surface-alt); border-radius: 8px; background: #fcfdff;
+      display: flex; align-items: center; justify-content: center; padding: 6px;
+    }
+    .candidate-svg svg { max-width: 100%; height: auto; }
+    .yield-hero { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 6px; }
+    .yield-value { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; }
+    .yield-std { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+    .bar-track { height: 10px; background: var(--surface-alt); border-radius: 999px; overflow: hidden; margin: 6px 0 12px; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3b82f6, #14b8a6); }
+
+    .smiles-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--surface-alt); border-radius: 7px; padding: 6px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all;
+    }
+    .copy-btn {
+      border: 1px solid var(--border); background: #fff; border-radius: 6px;
+      padding: 3px 8px; font-size: 11px; cursor: pointer; flex-shrink: 0;
+    }
+
+    .screen-row {
+      display: grid; grid-template-columns: 220px 1fr 95px; gap: 12px; align-items: center;
+      padding: 7px 0; border-bottom: 1px solid var(--surface-alt); font-size: 12.5px;
+    }
+    .screen-bar-wrap { position: relative; height: 18px; background: var(--surface-alt); border-radius: 6px; }
+    .screen-bar { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #2563eb, #0d9488); }
+    .err-whisker { position: absolute; top: 50%; height: 2px; background: #0f172a; transform: translateY(-50%); }
+    .err-cap { position: absolute; top: 4px; width: 2px; height: 10px; background: #0f172a; }
+
+    table.metrics-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    table.metrics-table th, table.metrics-table td {
+      padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left;
+    }
+    table.metrics-table th { background: var(--surface-alt); font-weight: 700; color: var(--text-muted); font-size: 12px; }
+    .info-banner {
+      background: var(--primary-soft); border: 1px solid #bfdbfe; color: #1e40af;
+      border-radius: 9px; padding: 10px 14px; font-size: 12.5px; margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">Rx</div>
+      <div>
+        <h1>Reaction Outcome Predictor</h1>
+        <p>2-Stage Pipeline: RDKit Product Prediction + DRFP / 5-Fold XGBoost Yield &amp; Uncertainty</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="api-bar" title="Deploy Dockerfile to Render/Cloud Run and paste API URL here for custom SMILES">
+        <input id="apiBaseInput" type="text" placeholder="Live API URL (선택, 예: https://...)" />
+        <button id="connectApiBtn">연결</button>
+      </div>
+      <div class="status-pill" id="modeBadge">
+        <span class="status-dot"></span>
+        <span>Interactive Demo Mode</span>
+      </div>
+      <a class="gh-link" href="https://github.com/sbtimlee-git/rxn-predictor" target="_blank" rel="noopener">GitHub Repo ↗</a>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="preset-bar" id="presetBar">
+      <span class="preset-label">예제 반응</span>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <div class="section-label">1. Starting Materials (SMILES)</div>
+        <div class="field">
+          <label for="r1Input">Reactant 1</label>
+          <input id="r1Input" class="mono" type="text" />
+        </div>
+        <div class="field">
+          <label for="r2Input">Reactant 2</label>
+          <input id="r2Input" class="mono" type="text" />
+        </div>
+        <div class="mol-preview-row" id="reactantPreviews"></div>
+
+        <div class="section-label">2. Reaction Conditions</div>
+        <div class="grid-2">
+          <div class="field"><label for="catSelect">Catalyst</label><select id="catSelect"></select></div>
+          <div class="field"><label for="ligSelect">Ligand</label><select id="ligSelect"></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="baseSelect">Base</label><select id="baseSelect"></select></div>
+          <div class="field"><label for="solvSelect">Solvent</label><select id="solvSelect"></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="tempInput">Temperature (°C)</label><input id="tempInput" type="number" value="80" /></div>
+          <div class="field"><label for="timeInput">Time (h)</label><input id="timeInput" type="number" value="16" /></div>
+        </div>
+
+        <button id="predictBtn" class="btn-primary">반응 결과 예측 (Predict Outcome)</button>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="single">생성물 &amp; 수율 예측</button>
+          <button class="tab-btn" data-tab="screen">조건 스크리닝 (45 조합)</button>
+          <button class="tab-btn" data-tab="bench">모델 벤치마크</button>
+        </div>
+
+        <div class="tab-pane active" id="tab-single">
+          <div id="modeNotice" class="info-banner">
+            <b>GitHub Pages 데모 모드</b>: 실제 학습된 DRFP + 5-Fold XGBoost 모델과 RDKit 2D 구조로 사전 계산된 결과를 표시합니다. 임의의 새 SMILES 실시간 추론을 원하면 상단에 Docker/Render API URL을 연결하세요.
+          </div>
+          <div id="singleResults"></div>
+        </div>
+
+        <div class="tab-pane" id="tab-screen">
+          <div id="screenResults"></div>
+        </div>
+
+        <div class="tab-pane" id="tab-bench">
+          <p style="font-size:13px;color:var(--text-muted);margin-top:0;">
+            공개 HTE 데이터셋(Ahneman et al. Buchwald-Hartwig 3,955건 + Perera et al. Suzuki-Miyaura 5,760건 = 총 9,715건)에서 2048-bit DRFP + 5-Fold XGBoost 앙상블 성능입니다.
+          </p>
+          <div id="benchTable"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let DEMO = null;
+    let API_BASE = "";
+    let currentExIdx = 0;
+
+    async function init() {
+      DEMO = await fetch("./demo_data.json").then(r => r.json());
+      populateSelect("catSelect", DEMO.reagents.catalysts);
+      populateSelect("ligSelect", DEMO.reagents.ligands);
+      populateSelect("baseSelect", DEMO.reagents.bases);
+      populateSelect("solvSelect", DEMO.reagents.solvents);
+
+      const bar = document.getElementById("presetBar");
+      DEMO.examples.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "preset-btn" + (idx === 0 ? " active" : "");
+        btn.textContent = item.meta.title;
+        btn.onclick = () => {
+          document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          loadExample(idx);
+        };
+        bar.appendChild(btn);
+      });
+
+      renderBenchmarks(DEMO.metrics);
+      loadExample(0);
+    }
+
+    function populateSelect(id, mapObj) {
+      const sel = document.getElementById(id);
+      sel.innerHTML = "";
+      Object.entries(mapObj).forEach(([name, smi]) => {
+        const opt = document.createElement("option");
+        opt.value = smi; opt.textContent = name; opt.dataset.name = name;
+        sel.appendChild(opt);
+      });
+    }
+    function selectByName(id, name) {
+      const sel = document.getElementById(id);
+      for (const opt of sel.options) {
+        if (opt.dataset.name === name) { sel.value = opt.value; return; }
+      }
+    }
+
+    function loadExample(idx) {
+      currentExIdx = idx;
+      const item = DEMO.examples[idx];
+      const ex = item.meta;
+      document.getElementById("r1Input").value = ex.reactants[0];
+      document.getElementById("r2Input").value = ex.reactants[1];
+      selectByName("catSelect", ex.catalyst);
+      selectByName("ligSelect", ex.ligand);
+      selectByName("baseSelect", ex.base);
+      selectByName("solvSelect", ex.solvent);
+      document.getElementById("tempInput").value = ex.temperature_c;
+      document.getElementById("timeInput").value = ex.time_h;
+
+      renderReactantSVGs(item.prediction.reactants);
+      renderPrediction(item.prediction);
+      renderScreening(item.screening);
+    }
+
+    function renderReactantSVGs(reactants) {
+      const box = document.getElementById("reactantPreviews");
+      box.innerHTML = reactants.map(r => `
+        <div class="mol-thumb">${r.svg || ""}<span class="caption" title="${r.smiles}">${r.smiles}</span></div>
+      `).join("");
+    }
+
+    function renderPrediction(res) {
+      const out = document.getElementById("singleResults");
+      if (!res.candidates || res.candidates.length === 0) {
+        out.innerHTML = `<div style="padding:30px;text-align:center;color:var(--text-muted);">매칭되는 생성물 후보가 없습니다.</div>`;
+        return;
+      }
+      const header = `<div style="margin-bottom:12px;"><span class="badge badge-blue">Reaction Class: ${res.predicted_reaction_class}</span></div>`;
+      const cards = res.candidates.map((c, idx) => {
+        const y = c.predicted_yield_pct != null ? c.predicted_yield_pct.toFixed(1) : "N/A";
+        const std = c.yield_uncertainty_std != null ? `± ${c.yield_uncertainty_std.toFixed(1)}%` : "";
+        const w = c.predicted_yield_pct != null ? Math.max(0, Math.min(100, c.predicted_yield_pct)) : 0;
+        return `
+          <div class="candidate-card">
+            <div class="candidate-svg">${c.svg || ""}</div>
+            <div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="badge badge-teal">Top-${idx + 1}</span>
+                <span class="badge badge-gray">P(product) = ${(c.product_probability * 100).toFixed(0)}%</span>
+                ${c.matched_rule ? `<span class="badge badge-gray">${c.matched_rule}</span>` : ""}
+              </div>
+              <div class="yield-hero">
+                <span class="yield-value">${y}%</span>
+                <span class="yield-std">${std} (예상 수율 ± 불확실성)</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+              <div class="smiles-box">
+                <span>${c.smiles}</span>
+                <button class="copy-btn" onclick="navigator.clipboard.writeText('${c.smiles.replace(/'/g, "\\'")}')">복사</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+      out.innerHTML = header + cards;
+    }
+
+    function renderScreening(res) {
+      const out = document.getElementById("screenResults");
+      if (!res || !res.results || res.results.length === 0) {
+        out.innerHTML = `<div style="padding:30px;text-align:center;color:var(--text-muted);">스크리닝 결과가 없습니다.</div>`;
+        return;
+      }
+      const top = res.results.slice(0, 15);
+      const rows = top.map((r, i) => {
+        const y = Math.max(0, Math.min(100, r.predicted_yield_pct));
+        const lo = Math.max(0, y - r.yield_uncertainty_std);
+        const hi = Math.min(100, y + r.yield_uncertainty_std);
+        return `
+          <div class="screen-row">
+            <div><b>#${i + 1}</b> ${r.label}</div>
+            <div class="screen-bar-wrap">
+              <div class="screen-bar" style="width:${y}%"></div>
+              <div class="err-whisker" style="left:${lo}%;width:${Math.max(0.5, hi - lo)}%;"></div>
+              <div class="err-cap" style="left:${lo}%;"></div>
+              <div class="err-cap" style="left:${hi}%;"></div>
+            </div>
+            <div style="text-align:right;font-weight:700;">${r.predicted_yield_pct.toFixed(1)}% <span style="font-weight:400;color:var(--text-muted);font-size:11px;">±${r.yield_uncertainty_std.toFixed(1)}</span></div>
+          </div>
+        `;
+      }).join("");
+      out.innerHTML = `
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <span class="badge badge-blue">총 ${res.total_screened}개 조건 조합 중 상위 ${top.length}개</span>
+          <span class="badge badge-gray">대상 생성물: ${res.product.smiles}</span>
+        </div>
+        ${rows}
+      `;
+    }
+
+    function renderBenchmarks(metrics) {
+      const rows = [];
+      const labels = {
+        buchwald_hartwig: "Buchwald-Hartwig (3,955)",
+        suzuki_miyaura: "Suzuki-Miyaura (5,760)",
+        combined_starter: "Combined Starter (9,715)",
+      };
+      for (const [ds, splits] of Object.entries(metrics)) {
+        for (const sp of ["random", "condition_ligand", "scaffold"]) {
+          const m = splits[sp];
+          if (!m) continue;
+          rows.push(`
+            <tr>
+              <td><b>${labels[ds] || ds}</b></td>
+              <td>${sp}</td>
+              <td>${m.train_size} / ${m.test_size}</td>
+              <td><b>${m.test_r2.toFixed(4)}</b></td>
+              <td>${m.test_mae.toFixed(2)}%</td>
+              <td>${m.test_rmse.toFixed(2)}%</td>
+            </tr>
+          `);
+        }
+      }
+      document.getElementById("benchTable").innerHTML = `
+        <table class="metrics-table">
+          <thead><tr><th>Dataset</th><th>Split</th><th>Train / Test</th><th>Test R²</th><th>MAE</th><th>RMSE</th></tr></thead>
+          <tbody>${rows.join("")}</tbody>
+        </table>
+      `;
+    }
+
+    async function runLivePredict() {
+      if (!API_BASE) {
+        // In Demo mode, look up matching condition in current screening results if possible
+        const ligName = document.getElementById("ligSelect").selectedOptions[0]?.dataset.name;
+        const baseName = document.getElementById("baseSelect").selectedOptions[0]?.dataset.name;
+        const solvName = document.getElementById("solvSelect").selectedOptions[0]?.dataset.name;
+        const item = DEMO.examples[currentExIdx];
+        const match = item.screening.results.find(
+          r => r.ligand === ligName && r.base === baseName && r.solvent === solvName
+        );
+        if (match && item.prediction.candidates.length > 0) {
+          const cloned = JSON.parse(JSON.stringify(item.prediction));
+          cloned.candidates[0].predicted_yield_pct = match.predicted_yield_pct;
+          cloned.candidates[0].yield_uncertainty_std = match.yield_uncertainty_std;
+          renderPrediction(cloned);
+          return;
+        }
+        renderPrediction(item.prediction);
+        return;
+      }
+
+      const btn = document.getElementById("predictBtn");
+      btn.disabled = true; btn.textContent = "실시간 API 예측 중...";
+      try {
+        const reactants = [
+          document.getElementById("r1Input").value.trim(),
+          document.getElementById("r2Input").value.trim(),
+        ].filter(Boolean);
+        const cat = document.getElementById("catSelect").value;
+        const lig = document.getElementById("ligSelect").value;
+        const base = document.getElementById("baseSelect").value;
+        const solv = document.getElementById("solvSelect").value;
+
+        const res = await fetch(`${API_BASE}/api/predict_ui`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reactants,
+            conditions: {
+              catalyst: cat ? [cat] : [],
+              ligand: lig ? [lig] : [],
+              base: base ? [base] : [],
+              solvent: solv ? [solv] : [],
+              temperature_c: parseFloat(document.getElementById("tempInput").value) || null,
+              time_h: parseFloat(document.getElementById("timeInput").value) || null,
+            },
+            top_k: 5,
+          }),
+        }).then(r => r.json());
+        renderReactantSVGs(res.reactants);
+        renderPrediction(res);
+      } catch (e) {
+        alert("API 호출 실패: " + e);
+      } finally {
+        btn.disabled = false; btn.textContent = "반응 결과 예측 (Predict Outcome)";
+      }
+    }
+
+    document.getElementById("connectApiBtn").onclick = async () => {
+      const val = document.getElementById("apiBaseInput").value.trim().replace(/\/+$/, "");
+      if (!val) {
+        API_BASE = "";
+        document.getElementById("modeBadge").innerHTML = `<span class="status-dot"></span><span>Interactive Demo Mode</span>`;
+        document.getElementById("modeNotice").style.display = "block";
+        return;
+      }
+      try {
+        const h = await fetch(`${val}/health`).then(r => r.json());
+        if (h.status === "ok") {
+          API_BASE = val;
+          document.getElementById("modeBadge").innerHTML = `<span class="status-dot"></span><span>Live API Connected</span>`;
+          document.getElementById("modeNotice").style.display = "none";
+          runLivePredict();
+        }
+      } catch (e) {
+        alert("API 서버 연결 실패: " + e);
+      }
+    };
+
+    document.getElementById("predictBtn").onclick = runLivePredict;
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      };
+    });
+
+    init();
+  </script>
+</body>
+</html>

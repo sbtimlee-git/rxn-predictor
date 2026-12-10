@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rxn-predictor"
+version = "0.1.0"
+description = "2-Stage Reaction Outcome Predictor (Forward Product + Yield/Selectivity)"
+requires-python = ">=3.10"
+dependencies = [
+    "rdkit",
+    "drfp",
+    "xgboost",
+    "scikit-learn",
+    "pandas",
+    "pyarrow",
+    "pydantic>=2.0",
+    "requests",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Large raw datasets & DRFP feature caches (reproducible via scripts/prepare_data.py)
+data/raw/
+data/processed/*.npy
+
+# Keep combined_starter_drfp_xgb.pkl (6.6 MB) and baseline_metrics.json for instant deployment
+artifacts/buchwald_hartwig_drfp_xgb.pkl
+artifacts/suzuki_miyaura_drfp_xgb.pkl

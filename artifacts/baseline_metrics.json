@@ -1,0 +1,95 @@
+{
+  "buchwald_hartwig": {
+    "random": {
+      "train_size": 3164,
+      "test_size": 791,
+      "oof_r2": 0.9345,
+      "test_r2": 0.9403,
+      "test_mae": 4.71,
+      "test_rmse": 6.62
+    },
+    "scaffold": {
+      "train_size": 1583,
+      "test_size": 2372,
+      "oof_r2": 0.9258,
+      "test_r2": -0.8299,
+      "test_mae": 24.26,
+      "test_rmse": 31.04
+    },
+    "condition_ligand": {
+      "train_size": 2969,
+      "test_size": 986,
+      "oof_r2": 0.9372,
+      "test_r2": 0.5244,
+      "test_mae": 14.34,
+      "test_rmse": 19.4
+    },
+    "full_oof": {
+      "oof_r2": 0.9406,
+      "oof_mae": 4.5774,
+      "oof_rmse": 6.6496
+    }
+  },
+  "suzuki_miyaura": {
+    "random": {
+      "train_size": 4608,
+      "test_size": 1152,
+      "oof_r2": 0.844,
+      "test_r2": 0.8515,
+      "test_mae": 7.62,
+      "test_rmse": 10.78
+    },
+    "scaffold": {
+      "train_size": 5376,
+      "test_size": 384,
+      "oof_r2": 0.8574,
+      "test_r2": 0.0538,
+      "test_mae": 19.46,
+      "test_rmse": 22.9
+    },
+    "condition_ligand": {
+      "train_size": 4800,
+      "test_size": 960,
+      "oof_r2": 0.8633,
+      "test_r2": 0.6266,
+      "test_mae": 10.88,
+      "test_rmse": 15.34
+    },
+    "full_oof": {
+      "oof_r2": 0.8508,
+      "oof_mae": 7.6389,
+      "oof_rmse": 10.847
+    }
+  },
+  "combined_starter": {
+    "random": {
+      "train_size": 7772,
+      "test_size": 1943,
+      "oof_r2": 0.8608,
+      "test_r2": 0.8705,
+      "test_mae": 7.12,
+      "test_rmse": 10.11
+    },
+    "scaffold": {
+      "train_size": 9331,
+      "test_size": 384,
+      "oof_r2": 0.8752,
+      "test_r2": 0.1331,
+      "test_mae": 18.48,
+      "test_rmse": 21.92
+    },
+    "condition_ligand": {
+      "train_size": 7795,
+      "test_size": 1920,
+      "oof_r2": 0.8758,
+      "test_r2": 0.5402,
+      "test_mae": 14.14,
+      "test_rmse": 18.91
+    },
+    "full_oof": {
+      "oof_r2": 0.8697,
+      "oof_mae": 7.1351,
+      "oof_rmse": 10.0967
+    }
+  }
+}

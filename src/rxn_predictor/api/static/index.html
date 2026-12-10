@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RxnPredictor — 2-Stage Reaction Outcome Predictor</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f4f8;
+      --border: #dfe5ee;
+      --text: #162033;
+      --text-muted: #5a6a85;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+      --warn: #b45309;
+      --danger: #dc2626;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #fff;
+      padding: 18px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #14b8a6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 0;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(20, 184, 166, 0.16);
+      color: #5eead4;
+      border: 1px solid rgba(94, 234, 212, 0.3);
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2dd4bf;
+    }
+
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+    }
+
+    .preset-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .preset-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-right: 4px;
+    }
+    .preset-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .preset-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 430px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 16px 0 8px;
+    }
+    .section-label:first-child { margin-top: 0; }
+
+    .field { margin-bottom: 10px; }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text);
+      background: #fff;
+      transition: border-color 0.15s;
+    }
+    input.mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .mol-preview-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .mol-thumb {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      padding: 6px;
+      text-align: center;
+      min-height: 118px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .mol-thumb svg {
+      max-width: 100%;
+      height: 100px;
+    }
+    .mol-thumb .caption {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .mol-thumb.invalid {
+      border-color: #fca5a5;
+      background: #fef2f2;
+      color: var(--danger);
+      font-size: 12px;
+    }
+
+    .btn-primary {
+      width: 100%;
+      margin-top: 14px;
+      padding: 11px 16px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      padding: 9px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      margin-bottom: -1px;
+    }
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .badge-blue { background: var(--primary-soft); color: var(--primary); }
+    .badge-teal { background: var(--accent-soft); color: var(--accent); }
+    .badge-gray { background: var(--surface-alt); color: var(--text-muted); }
+
+    .candidate-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      gap: 18px;
+      align-items: center;
+      background: #fff;
+    }
+    @media (max-width: 720px) {
+      .candidate-card { grid-template-columns: 1fr; }
+    }
+    .candidate-svg {
+      border: 1px solid var(--surface-alt);
+      border-radius: 8px;
+      background: #fcfdff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+    .candidate-svg svg { max-width: 100%; height: auto; }
+
+    .yield-hero {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 10px 0 6px;
+    }
+    .yield-value {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .yield-std {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .bar-track {
+      position: relative;
+      height: 10px;
+      background: var(--surface-alt);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0 12px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #3b82f6, #14b8a6);
+      transition: width 0.35s ease;
+    }
+
+    .smiles-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-alt);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+    .copy-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    .chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.12s;
+    }
+    .chip.selected {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .screen-row {
+      display: grid;
+      grid-template-columns: 220px 1fr 95px;
+      gap: 12px;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--surface-alt);
+      font-size: 12.5px;
+    }
+    .screen-bar-wrap {
+      position: relative;
+      height: 18px;
+      background: var(--surface-alt);
+      border-radius: 6px;
+    }
+    .screen-bar {
+      height: 100%;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #2563eb, #0d9488);
+    }
+    .err-whisker {
+      position: absolute;
+      top: 50%;
+      height: 2px;
+      background: #0f172a;
+      transform: translateY(-50%);
+    }
+    .err-cap {
+      position: absolute;
+      top: 4px;
+      width: 2px;
+      height: 10px;
+      background: #0f172a;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 46px 20px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">Rx</div>
+      <div>
+        <h1>Reaction Outcome Predictor</h1>
+        <p>2-Stage Pipeline: RDKit Product Prediction + DRFP / 5-Fold XGBoost Yield &amp; Uncertainty</p>
+      </div>
+    </div>
+    <div class="status-pill" id="healthBadge">
+      <span class="status-dot"></span>
+      <span>모델 로딩 확인 중...</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="preset-bar" id="presetBar">
+      <span class="preset-label">예제 불러오기</span>
+    </div>
+
+    <div class="layout">
+      <!-- Left Input Panel -->
+      <div class="card">
+        <div class="section-label">1. Starting Materials (SMILES)</div>
+        <div class="field">
+          <label for="r1Input">Reactant 1 (예: Aryl halide)</label>
+          <input id="r1Input" class="mono" type="text" placeholder="Brc1ccc2ncccc2c1" />
+        </div>
+        <div class="field">
+          <label for="r2Input">Reactant 2 (예: Boronic acid / Amine)</label>
+          <input id="r2Input" class="mono" type="text" placeholder="OB(O)c1cccc2c1cnn2C1CCCCO1" />
+        </div>
+
+        <div class="mol-preview-row" id="reactantPreviews">
+          <div class="mol-thumb"><span class="caption">Reactant 1 미리보기</span></div>
+          <div class="mol-thumb"><span class="caption">Reactant 2 미리보기</span></div>
+        </div>
+
+        <div class="section-label">2. Reaction Conditions</div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="catSelect">Catalyst</label>
+            <select id="catSelect"></select>
+          </div>
+          <div class="field">
+            <label for="ligSelect">Ligand</label>
+            <select id="ligSelect"></select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="baseSelect">Base</label>
+            <select id="baseSelect"></select>
+          </div>
+          <div class="field">
+            <label for="solvSelect">Solvent</label>
+            <select id="solvSelect"></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="addInput">Additive / Custom Reagent SMILES (선택)</label>
+          <input id="addInput" class="mono" type="text" placeholder="예: Cc1cc(C)no1 (비워두어도 됩니다)" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="tempInput">Temperature (°C)</label>
+            <input id="tempInput" type="number" value="80" step="5" />
+          </div>
+          <div class="field">
+            <label for="timeInput">Time (h)</label>
+            <input id="timeInput" type="number" value="16" step="1" />
+          </div>
+        </div>
+
+        <button id="predictBtn" class="btn-primary">반응 결과 예측 (Predict Outcome)</button>
+      </div>
+
+      <!-- Right Output Panel -->
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="single">생성물 &amp; 수율 예측</button>
+          <button class="tab-btn" data-tab="screen">조건 스크리닝 (최적화)</button>
+        </div>
+
+        <!-- Tab 1: Single Prediction -->
+        <div class="tab-pane active" id="tab-single">
+          <div id="singleResults" class="empty-state">
+            좌측에서 출발물질과 반응 조건을 입력한 뒤 <b>반응 결과 예측</b> 버튼을 눌러주세요.
+          </div>
+        </div>
+
+        <!-- Tab 2: Condition Screening -->
+        <div class="tab-pane" id="tab-screen">
+          <div class="section-label">스크리닝할 Ligand 선택 (복수 선택)</div>
+          <div class="chip-group" id="screenLigChips"></div>
+
+          <div class="section-label">스크리닝할 Base 선택</div>
+          <div class="chip-group" id="screenBaseChips"></div>
+
+          <div class="section-label">스크리닝할 Solvent 선택</div>
+          <div class="chip-group" id="screenSolvChips"></div>
+
+          <button id="screenBtn" class="btn-primary" style="margin-top:6px;">
+            선택 조건 조합 스크리닝 실행 (Batch Yield Ranking)
+          </button>
+
+          <div id="screenResults" style="margin-top:18px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let PRESETS = null;
+    let renderTimer = null;
+
+    async function init() {
+      // Health check
+      try {
+        const h = await fetch("/health").then(r => r.json());
+        const badge = document.getElementById("healthBadge");
+        badge.innerHTML = `<span class="status-dot"></span><span>${
+          h.yield_model_loaded ? "DRFP + XGBoost 5-Fold 모델 활성" : "수율 모델 미로드"
+        }</span>`;
+      } catch (e) {
+        console.error(e);
+      }
+
+      // Load presets
+      PRESETS = await fetch("/api/presets").then(r => r.json());
+      populateSelect("catSelect", PRESETS.reagents.catalysts);
+      populateSelect("ligSelect", PRESETS.reagents.ligands);
+      populateSelect("baseSelect", PRESETS.reagents.bases);
+      populateSelect("solvSelect", PRESETS.reagents.solvents);
+
+      // Preset example buttons
+      const bar = document.getElementById("presetBar");
+      PRESETS.examples.forEach(ex => {
+        const btn = document.createElement("button");
+        btn.className = "preset-btn";
+        btn.textContent = ex.title;
+        btn.onclick = () => applyExample(ex);
+        bar.appendChild(btn);
+      });
+
+      // Screening chips
+      populateChips("screenLigChips", PRESETS.reagents.ligands, ["SPhos", "XPhos", "P(tBu)3", "P(Cy)3", "dppf"]);
+      populateChips("screenBaseChips", PRESETS.reagents.bases, ["K3PO4", "NaOH", "P2-Et (Phosphazene)"]);
+      populateChips("screenSolvChips", PRESETS.reagents.solvents, ["THF", "MeCN", "DMSO"]);
+
+      // Load first example by default & predict
+      if (PRESETS.examples.length > 0) {
+        applyExample(PRESETS.examples[0], true);
+      }
+    }
+
+    function populateSelect(id, mapObj) {
+      const sel = document.getElementById(id);
+      sel.innerHTML = "";
+      Object.entries(mapObj).forEach(([name, smi]) => {
+        const opt = document.createElement("option");
+        opt.value = smi;
+        opt.textContent = name;
+        opt.dataset.name = name;
+        sel.appendChild(opt);
+      });
+    }
+
+    function selectByName(id, targetName) {
+      const sel = document.getElementById(id);
+      for (const opt of sel.options) {
+        if (opt.dataset.name === targetName) {
+          sel.value = opt.value;
+          return;
+        }
+      }
+    }
+
+    function populateChips(containerId, mapObj, defaultSelected) {
+      const box = document.getElementById(containerId);
+      box.innerHTML = "";
+      Object.entries(mapObj).forEach(([name, smi]) => {
+        if (!smi) return;
+        const chip = document.createElement("div");
+        chip.className = "chip" + (defaultSelected.includes(name) ? " selected" : "");
+        chip.textContent = name;
+        chip.dataset.name = name;
+        chip.dataset.smiles = smi;
+        chip.onclick = () => chip.classList.toggle("selected");
+        box.appendChild(chip);
+      });
+    }
+
+    function applyExample(ex, autoPredict = true) {
+      document.getElementById("r1Input").value = ex.reactants[0] || "";
+      document.getElementById("r2Input").value = ex.reactants[1] || "";
+      selectByName("catSelect", ex.catalyst);
+      selectByName("ligSelect", ex.ligand);
+      selectByName("baseSelect", ex.base);
+      selectByName("solvSelect", ex.solvent);
+      document.getElementById("addInput").value = "";
+      document.getElementById("tempInput").value = ex.temperature_c ?? 80;
+      document.getElementById("timeInput").value = ex.time_h ?? 16;
+      renderReactants();
+      if (autoPredict) runPredict();
+    }
+
+    async function renderReactants() {
+      const r1 = document.getElementById("r1Input").value.trim();
+      const r2 = document.getElementById("r2Input").value.trim();
+      const box = document.getElementById("reactantPreviews");
+      const resp = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ smiles: [r1, r2], width: 200, height: 120 }),
+      }).then(r => r.json());
+
+      box.innerHTML = resp.molecules.map((m, idx) => {
+        if (!m.input) {
+          return `<div class="mol-thumb"><span class="caption">Reactant ${idx + 1} 비어 있음</span></div>`;
+        }
+        if (!m.svg) {
+          return `<div class="mol-thumb invalid">유효하지 않은 SMILES (Reactant ${idx + 1})</div>`;
+        }
+        return `<div class="mol-thumb">${m.svg}<span class="caption" title="${m.canonical}">${m.canonical}</span></div>`;
+      }).join("");
+    }
+
+    function scheduleRender() {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(renderReactants, 300);
+    }
+
+    async function runPredict() {
+      const btn = document.getElementById("predictBtn");
+      const out = document.getElementById("singleResults");
+      const reactants = [
+        document.getElementById("r1Input").value.trim(),
+        document.getElementById("r2Input").value.trim(),
+      ].filter(Boolean);
+
+      if (reactants.length < 2) {
+        out.innerHTML = `<div class="empty-state">출발물질 SMILES 2개를 모두 입력해주세요.</div>`;
+        return;
+      }
+
+      const cat = document.getElementById("catSelect").value;
+      const lig = document.getElementById("ligSelect").value;
+      const base = document.getElementById("baseSelect").value;
+      const solv = document.getElementById("solvSelect").value;
+      const add = document.getElementById("addInput").value.trim();
+      const temp = parseFloat(document.getElementById("tempInput").value);
+      const time = parseFloat(document.getElementById("timeInput").value);
+
+      btn.disabled = true;
+      btn.textContent = "예측 중...";
+
+      try {
+        const res = await fetch("/api/predict_ui", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reactants,
+            conditions: {
+              catalyst: cat ? [cat] : [],
+              ligand: lig ? [lig] : [],
+              base: base ? [base] : [],
+              solvent: solv ? [solv] : [],
+              additive: add ? [add] : [],
+              temperature_c: Number.isNaN(temp) ? null : temp,
+              time_h: Number.isNaN(time) ? null : time,
+            },
+            top_k: 5,
+          }),
+        }).then(r => r.json());
+
+        if (!res.candidates || res.candidates.length === 0) {
+          out.innerHTML = `<div class="empty-state">매칭되는 반응 생성물 후보가 없습니다. (현재 Stage 1은 Suzuki-Miyaura 및 Buchwald-Hartwig 반응군을 지원합니다.)</div>`;
+          return;
+        }
+
+        const headerHtml = `
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+            <div>
+              <span class="badge badge-blue">Reaction Class: ${res.predicted_reaction_class}</span>
+              <span class="badge badge-gray" style="margin-left:6px;">후보 ${res.candidates.length}건</span>
+            </div>
+          </div>
+        `;
+
+        const cardsHtml = res.candidates.map((c, idx) => {
+          const y = c.predicted_yield_pct != null ? c.predicted_yield_pct.toFixed(1) : "N/A";
+          const std = c.yield_uncertainty_std != null ? `± ${c.yield_uncertainty_std.toFixed(1)}%` : "";
+          const yWidth = c.predicted_yield_pct != null ? Math.max(0, Math.min(100, c.predicted_yield_pct)) : 0;
+          return `
+            <div class="candidate-card">
+              <div class="candidate-svg">${c.svg || "<span>SVG 생성 실패</span>"}</div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="badge badge-teal">Top-${idx + 1}</span>
+                  <span class="badge badge-gray">P(product) = ${(c.product_probability * 100).toFixed(0)}%</span>
+                  ${c.matched_rule ? `<span class="badge badge-gray">${c.matched_rule}</span>` : ""}
+                </div>
+                <div class="yield-hero">
+                  <span class="yield-value">${y}%</span>
+                  <span class="yield-std">${std} (예상 수율 ± 불확실성)</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${yWidth}%"></div></div>
+                <div class="smiles-box">
+                  <span>${c.smiles}</span>
+                  <button class="copy-btn" onclick="copyText('${c.smiles.replace(/'/g, "\\'")}', this)">복사</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        out.innerHTML = headerHtml + cardsHtml;
+      } catch (err) {
+        out.innerHTML = `<div class="empty-state" style="color:var(--danger);">오류가 발생했습니다: ${err}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "반응 결과 예측 (Predict Outcome)";
+      }
+    }
+
+    async function runScreening() {
+      const btn = document.getElementById("screenBtn");
+      const out = document.getElementById("screenResults");
+      const reactants = [
+        document.getElementById("r1Input").value.trim(),
+        document.getElementById("r2Input").value.trim(),
+      ].filter(Boolean);
+
+      const getSelected = (id) =>
+        Array.from(document.querySelectorAll(`#${id} .chip.selected`)).map(el => ({
+          name: el.dataset.name,
+          smiles: el.dataset.smiles,
+        }));
+
+      const ligands = getSelected("screenLigChips");
+      const bases = getSelected("screenBaseChips");
+      const solvents = getSelected("screenSolvChips");
+      const cat = document.getElementById("catSelect").value;
+
+      if (reactants.length < 2) {
+        out.innerHTML = `<div class="empty-state">좌측에서 출발물질 2개를 먼저 입력해주세요.</div>`;
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "조건 조합 스크리닝 중...";
+
+      try {
+        const res = await fetch("/api/screen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reactants,
+            catalyst: cat ? [cat] : [],
+            ligands,
+            bases,
+            solvents,
+          }),
+        }).then(r => r.json());
+
+        if (res.error || !res.results || res.results.length === 0) {
+          out.innerHTML = `<div class="empty-state">${res.error || "스크리닝 결과가 없습니다."}</div>`;
+          return;
+        }
+
+        const topList = res.results.slice(0, 15);
+        const rowsHtml = topList.map((r, idx) => {
+          const y = Math.max(0, Math.min(100, r.predicted_yield_pct));
+          const low = Math.max(0, y - r.yield_uncertainty_std);
+          const high = Math.min(100, y + r.yield_uncertainty_std);
+          return `
+            <div class="screen-row">
+              <div><b>#${idx + 1}</b> ${r.label}</div>
+              <div class="screen-bar-wrap">
+                <div class="screen-bar" style="width:${y}%"></div>
+                <div class="err-whisker" style="left:${low}%;width:${Math.max(0.5, high - low)}%;"></div>
+                <div class="err-cap" style="left:${low}%;"></div>
+                <div class="err-cap" style="left:${high}%;"></div>
+              </div>
+              <div style="text-align:right;font-weight:700;">${r.predicted_yield_pct.toFixed(1)}% <span style="font-weight:400;color:var(--text-muted);font-size:11px;">±${r.yield_uncertainty_std.toFixed(1)}</span></div>
+            </div>
+          `;
+        }).join("");
+
+        out.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <div>
+              <span class="badge badge-blue">총 ${res.total_screened}개 조건 조합 스크리닝 완료 (상위 ${topList.length}개 표시)</span>
+            </div>
+            <span class="badge badge-gray">대상 생성물: ${res.product.smiles}</span>
+          </div>
+          ${rowsHtml}
+        `;
+      } catch (err) {
+        out.innerHTML = `<div class="empty-state" style="color:var(--danger);">스크리닝 오류: ${err}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "선택 조건 조합 스크리닝 실행 (Batch Yield Ranking)";
+      }
+    }
+
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text);
+      const prev = btn.textContent;
+      btn.textContent = "복사됨!";
+      setTimeout(() => (btn.textContent = prev), 1200);
+    }
+
+    // Event bindings
+    document.getElementById("r1Input").addEventListener("input", scheduleRender);
+    document.getElementById("r2Input").addEventListener("input", scheduleRender);
+    document.getElementById("predictBtn").addEventListener("click", runPredict);
+    document.getElementById("screenBtn").addEventListener("click", runScreening);
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      });
+    });
+
+    init();
+  </script>
+</body>
+</html>
