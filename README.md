@@ -8,8 +8,8 @@
 ## Architecture
 
 1. **Stage 1 — Forward Product Prediction (`BaseProductPredictor`)**
-   - Pluggable interface currently implemented with RDKit SMARTS templates (`TemplateProductPredictor`) for **Suzuki-Miyaura** and **Buchwald-Hartwig** cross-couplings, with RDKit sanitization and heavy-atom conservation checks.
-   - Designed to swap in a fine-tuned Transformer (`Chemformer` / `T5Chem`) without changing the pipeline.
+   - **General-Purpose Transformer (`ReactionT5ProductPredictor`)**: Pre-trained [`sagawa/ReactionT5v2-forward`](https://huggingface.co/sagawa/ReactionT5v2-forward) (trained on ORD & USPTO) supporting arbitrary organic reactions (cross-couplings, amide couplings, reductions, esterifications, etc.) with beam-search Top-K ranking, RDKit validity checks, and heavy-atom conservation filtering.
+   - **Fast Rule Baseline (`TemplateProductPredictor`)**: Deterministic RDKit SMARTS templates for **Suzuki-Miyaura** and **Buchwald-Hartwig** cross-couplings.
 2. **Stage 2 — Yield & Uncertainty Prediction (`DRFPYieldPredictor`)**
    - 2048-bit Differential Reaction Fingerprints (`DRFP`) + 5-Fold `XGBoost` ensemble returning `predicted_yield_pct ± yield_uncertainty_std`.
 3. **Web UI & REST API (`FastAPI` + `RDKit SVG`)**

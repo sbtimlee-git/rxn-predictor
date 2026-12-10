@@ -18,5 +18,17 @@ dependencies = [
     "requests",
 ]
 
+[project.optional-dependencies]
+transformer = [
+    "torch",
+    "transformers",
+    "sentencepiece",
+    "safetensors",
+]
+web = [
+    "fastapi",
+    "uvicorn",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]

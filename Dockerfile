@@ -15,7 +15,8 @@ COPY artifacts/combined_starter_drfp_xgb.pkl ./artifacts/combined_starter_drfp_x
 COPY artifacts/baseline_metrics.json ./artifacts/baseline_metrics.json
 
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir fastapi uvicorn && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch && \
+    pip install --no-cache-dir transformers sentencepiece safetensors fastapi uvicorn && \
     pip install --no-cache-dir --no-build-isolation .
 
 EXPOSE 8000

@@ -16,6 +16,11 @@ from rxn_predictor.datasets.suzuki_lookup import (
     REAGENT_SMILES,
     SOLVENT_SMILES,
 )
+from rxn_predictor.models.product.template_predictor import TemplateProductPredictor
+from rxn_predictor.models.product.transformer_predictor import (
+    DEFAULT_TRANSFORMER_MODEL,
+    ReactionT5ProductPredictor,
+)
 from rxn_predictor.models.yield_pred.drfp_xgb import DRFPYieldPredictor
 from rxn_predictor.pipeline import ReactionOutcomePipeline
 from rxn_predictor.schema import ReactionConditions, ReactionPrediction
@@ -26,8 +31,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(
     title="Reaction Outcome Predictor",
-    version="0.2.0",
-    description="2-Stage Reaction Outcome Prediction: Forward Product Structure + Yield & Uncertainty",
+    version="0.3.0",
+    description="2-Stage Reaction Outcome Prediction: General Transformer / Template Product + DRFP/XGBoost Yield",
 )
 
 app.add_middleware(
@@ -38,15 +43,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_pipeline: Optional[ReactionOutcomePipeline] = None
+_yield_model: Optional[DRFPYieldPredictor] = None
+_template_predictor = TemplateProductPredictor()
+_transformer_predictor: Optional[ReactionT5ProductPredictor] = None
 
 
-def get_pipeline() -> ReactionOutcomePipeline:
-    global _pipeline
-    if _pipeline is None:
-        yield_model = DRFPYieldPredictor.load(DEFAULT_MODEL_PATH) if DEFAULT_MODEL_PATH.exists() else None
-        _pipeline = ReactionOutcomePipeline(yield_predictor=yield_model)
-    return _pipeline
+def _get_yield_model() -> Optional[DRFPYieldPredictor]:
+    global _yield_model
+    if _yield_model is None and DEFAULT_MODEL_PATH.exists():
+        _yield_model = DRFPYieldPredictor.load(DEFAULT_MODEL_PATH)
+    return _yield_model
+
+
+def _get_transformer_predictor() -> ReactionT5ProductPredictor:
+    global _transformer_predictor
+    if _transformer_predictor is None:
+        _transformer_predictor = ReactionT5ProductPredictor(
+            model_name=DEFAULT_TRANSFORMER_MODEL,
+            lazy_load=True,
+        )
+    return _transformer_predictor
+
+
+def get_pipeline(stage1_mode: str = "template") -> ReactionOutcomePipeline:
+    yield_model = _get_yield_model()
+    if stage1_mode == "transformer":
+        return ReactionOutcomePipeline(
+            product_predictor=_get_transformer_predictor(),
+            yield_predictor=yield_model,
+        )
+    return ReactionOutcomePipeline(
+        product_predictor=_template_predictor,
+        yield_predictor=yield_model,
+    )
 
 
 # Curated preset reagents (canonical SMILES) for UI dropdowns & condition screening
@@ -68,6 +97,7 @@ PRESET_REAGENTS: dict[str, dict[str, str]] = {
         "dppf": LIGAND_SMILES["dppf"],
         "dtbpf": LIGAND_SMILES["dtbpf"],
         "tBuBrettPhos": "CC(C)c1cc(C(C)C)c(-c2c(OC)ccc(OC)c2P(C(C)(C)C)C(C)(C)C)c(C(C)C)c1",
+        "None": "",
     },
     "bases": {
         "K3PO4": REAGENT_SMILES["K3PO4"],
@@ -80,6 +110,7 @@ PRESET_REAGENTS: dict[str, dict[str, str]] = {
         "P2-Et (Phosphazene)": "CN(C)P(N(C)C)(N(C)C)=NP(N(C)C)(N(C)C)=NCC",
         "BTMG": "CN(C)C(=NC(C)(C)C)N(C)C",
         "MTBD": "CN1CCCN2CCCN=C12",
+        "None": "",
     },
     "solvents": {
         "THF": SOLVENT_SMILES["THF"],
@@ -90,6 +121,7 @@ PRESET_REAGENTS: dict[str, dict[str, str]] = {
         "DMSO": "CS(C)=O",
         "1,4-Dioxane": "C1COCCO1",
         "Toluene": "Cc1ccccc1",
+        "None": "",
     },
 }
 
@@ -98,6 +130,7 @@ PRESET_EXAMPLES: list[dict] = [
         "id": "suzuki_quinoline",
         "title": "Suzuki-Miyaura: 6-Bromoquinoline + Indazole Boronic Acid",
         "reaction_class": "suzuki_miyaura",
+        "stage1_mode": "transformer",
         "reactants": ["Brc1ccc2ncccc2c1", "OB(O)c1cccc2c1cnn2C1CCCCO1"],
         "catalyst": "Pd(OAc)2",
         "ligand": "SPhos",
@@ -110,6 +143,7 @@ PRESET_EXAMPLES: list[dict] = [
         "id": "buchwald_pyridine",
         "title": "Buchwald-Hartwig: 2-Chloropyridine + 4-Methylaniline",
         "reaction_class": "buchwald_hartwig",
+        "stage1_mode": "transformer",
         "reactants": ["Clc1ccccn1", "Cc1ccc(N)cc1"],
         "catalyst": "Pd(OAc)2",
         "ligand": "XPhos",
@@ -119,16 +153,30 @@ PRESET_EXAMPLES: list[dict] = [
         "time_h": 16.0,
     },
     {
-        "id": "suzuki_biaryl",
-        "title": "Suzuki-Miyaura: 4-Bromoanisole + Phenylboronic Acid",
-        "reaction_class": "suzuki_miyaura",
-        "reactants": ["COc1ccc(Br)cc1", "OB(O)c1ccccc1"],
-        "catalyst": "Pd(OAc)2",
-        "ligand": "XPhos",
-        "base": "K3PO4",
+        "id": "amide_general",
+        "title": "General Organic (Transformer): Benzoic Acid + Ethylamine",
+        "reaction_class": "general_organic",
+        "stage1_mode": "transformer",
+        "reactants": ["O=C(O)c1ccccc1", "CCN"],
+        "catalyst": "None",
+        "ligand": "None",
+        "base": "Et3N",
+        "solvent": "DMF",
+        "temperature_c": 25.0,
+        "time_h": 12.0,
+    },
+    {
+        "id": "ester_reduction_general",
+        "title": "General Organic (Transformer): Methyl Benzoate + LiAlH4",
+        "reaction_class": "general_organic",
+        "stage1_mode": "transformer",
+        "reactants": ["COC(=O)c1ccccc1", "[Al+3].[H-].[Li+]"],
+        "catalyst": "None",
+        "ligand": "None",
+        "base": "None",
         "solvent": "THF",
-        "temperature_c": 80.0,
-        "time_h": 4.0,
+        "temperature_c": 0.0,
+        "time_h": 2.0,
     },
 ]
 
@@ -137,6 +185,7 @@ class PredictRequest(BaseModel):
     reactants: list[str] = Field(..., min_length=1, description="Starting material SMILES list")
     conditions: ReactionConditions = Field(default_factory=ReactionConditions)
     top_k: int = Field(default=5, ge=1, le=20)
+    stage1_mode: str = Field(default="template", pattern="^(template|transformer)$")
 
 
 class RenderRequest(BaseModel):
@@ -151,6 +200,7 @@ class ScreenRequest(BaseModel):
     ligands: list[dict[str, str]] = Field(default_factory=list)  # [{"name": ..., "smiles": ...}]
     bases: list[dict[str, str]] = Field(default_factory=list)
     solvents: list[dict[str, str]] = Field(default_factory=list)
+    stage1_mode: str = Field(default="template", pattern="^(template|transformer)$")
 
 
 @app.get("/")
@@ -160,10 +210,12 @@ def serve_ui() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict[str, object]:
-    pipe = get_pipeline()
+    yield_model = _get_yield_model()
     return {
         "status": "ok",
-        "yield_model_loaded": pipe.yield_predictor is not None,
+        "yield_model_loaded": yield_model is not None,
+        "transformer_model": DEFAULT_TRANSFORMER_MODEL,
+        "transformer_loaded": _transformer_predictor is not None and _transformer_predictor.is_loaded,
     }
 
 
@@ -187,7 +239,7 @@ def render_molecules(req: RenderRequest) -> dict[str, list[dict[str, Optional[st
 
 @app.post("/predict", response_model=ReactionPrediction)
 def predict(req: PredictRequest) -> ReactionPrediction:
-    pipe = get_pipeline()
+    pipe = get_pipeline(req.stage1_mode)
     return pipe.predict(
         reactants=req.reactants,
         conditions=req.conditions,
@@ -198,7 +250,7 @@ def predict(req: PredictRequest) -> ReactionPrediction:
 @app.post("/api/predict_ui")
 def predict_ui(req: PredictRequest) -> dict[str, object]:
     """UI-friendly prediction endpoint enriched with RDKit 2D SVGs."""
-    pipe = get_pipeline()
+    pipe = get_pipeline(req.stage1_mode)
     pred = pipe.predict(
         reactants=req.reactants,
         conditions=req.conditions,
@@ -220,6 +272,7 @@ def predict_ui(req: PredictRequest) -> dict[str, object]:
         )
 
     return {
+        "stage1_mode": req.stage1_mode,
         "predicted_reaction_class": pred.predicted_reaction_class,
         "reactants": reactant_views,
         "conditions": pred.conditions.model_dump(),
@@ -230,7 +283,7 @@ def predict_ui(req: PredictRequest) -> dict[str, object]:
 @app.post("/api/screen")
 def screen_conditions(req: ScreenRequest) -> dict[str, object]:
     """Screen a grid of ligands × bases × solvents for the Top-1 predicted product."""
-    pipe = get_pipeline()
+    pipe = get_pipeline(req.stage1_mode)
     can_reactants = [c for r in req.reactants if (c := canonicalize_smiles(r))]
     rxn_class, prod_cands = pipe.product_predictor.predict(can_reactants, top_k=1)
     if not prod_cands:

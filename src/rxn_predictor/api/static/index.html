@@ -512,6 +512,15 @@
           </div>
         </div>
 
+        <div class="section-label">3. Stage 1 Product Predictor Engine</div>
+        <div class="field">
+          <label for="stage1ModeSelect">생성물 예측 엔진</label>
+          <select id="stage1ModeSelect">
+            <option value="transformer" selected>ReactionT5v2-forward Transformer (범용 유기반응)</option>
+            <option value="template">RDKit SMARTS Template (고속 크로스커플링)</option>
+          </select>
+        </div>
+
         <button id="predictBtn" class="btn-primary">반응 결과 예측 (Predict Outcome)</button>
       </div>
 
@@ -711,6 +720,7 @@
               time_h: Number.isNaN(time) ? null : time,
             },
             top_k: 5,
+            stage1_mode: document.getElementById("stage1ModeSelect").value,
           }),
         }).then(r => r.json());
 
@@ -801,6 +811,7 @@
             ligands,
             bases,
             solvents,
+            stage1_mode: document.getElementById("stage1ModeSelect").value,
           }),
         }).then(r => r.json());
 
